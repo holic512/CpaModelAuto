@@ -117,7 +117,19 @@ jobs:
           $distDir = "dist/${{ matrix.goos }}-${{ matrix.goarch }}"
           New-Item -ItemType Directory -Force -Path $distDir | Out-Null
           $env:CGO_ENABLED = "1"
-          $env:CC = "clang"
+          if ("${{ matrix.goarch }}" -eq "amd64") {
+            $mingwBin = "C:\msys64\mingw64\bin"
+            $mingwGcc = Join-Path $mingwBin "gcc.exe"
+            if (-not (Test-Path $mingwGcc)) {
+              throw "MinGW-w64 GCC was not found at $mingwGcc"
+            }
+            $env:PATH = "$mingwBin;$env:PATH"
+            $env:CC = $mingwGcc
+          } else {
+            $env:CC = "clang"
+          }
+          & $env:CC --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go build -trimpath -buildmode=c-shared `
             -o "$distDir/model-auto-router${{ matrix.extension }}" .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

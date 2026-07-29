@@ -20,7 +20,7 @@ const (
 	abiVersion    uint32 = 1
 	schemaVersion uint32 = 2
 	pluginID             = "model-auto-router"
-	pluginVersion        = "0.1.0"
+	pluginVersion        = "0.1.1"
 
 	methodPluginRegister         = "plugin.register"
 	methodPluginReconfigure      = "plugin.reconfigure"

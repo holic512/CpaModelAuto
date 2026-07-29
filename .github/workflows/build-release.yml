@@ -118,11 +118,18 @@ jobs:
           New-Item -ItemType Directory -Force -Path $distDir | Out-Null
           $env:CGO_ENABLED = "1"
           if ("${{ matrix.goarch }}" -eq "amd64") {
-            $mingwBin = "C:\msys64\mingw64\bin"
-            $mingwGcc = Join-Path $mingwBin "gcc.exe"
-            if (-not (Test-Path $mingwGcc)) {
-              throw "MinGW-w64 GCC was not found at $mingwGcc"
+            $gccCommand = Get-Command gcc.exe -ErrorAction SilentlyContinue
+            $mingwGcc = if ($gccCommand) { $gccCommand.Source } else { $null }
+            if (-not $mingwGcc) {
+              $mingwGcc = Get-ChildItem `
+                -Path "C:\ProgramData\Chocolatey\lib\mingw\tools\install" `
+                -Filter "gcc.exe" `
+                -Recurse `
+                -ErrorAction SilentlyContinue |
+                Select-Object -First 1 -ExpandProperty FullName
             }
+            if (-not $mingwGcc) { throw "MinGW-w64 GCC was not found" }
+            $mingwBin = Split-Path -Parent $mingwGcc
             $env:PATH = "$mingwBin;$env:PATH"
             $env:CC = $mingwGcc
           } else {

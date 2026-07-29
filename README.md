@@ -13,18 +13,20 @@
 
 ### 预构建平台
 
-在 GitHub Actions 页面手动运行 `Build and release plugins`，或推送 `v*` 标签，即可生成以下压缩包：
+在 GitHub Actions 页面手动运行 `Build and release plugins` 可以验证并生成临时构建产物；推送 `v*` 标签后，GitHub Actions 会自动构建并创建 Release，不需要在本地下载或重新上传产物。
 
 | CPA 操作系统 | CPA 架构标识 | 插件压缩包 | 状态 |
 | --- | --- | --- | --- |
-| Darwin | `aarch64` | `model-auto-router_darwin_aarch64.tar.gz` | 支持 |
-| Darwin | `amd64` | `model-auto-router_darwin_amd64.tar.gz` | 支持 |
-| Linux | `aarch64` | `model-auto-router_linux_aarch64.tar.gz` | 支持 |
-| Linux | `amd64` | `model-auto-router_linux_amd64.tar.gz` | 支持 |
-| FreeBSD | `aarch64` | 无 | 不支持；Go 1.26 不支持 `freebsd/arm64` 的 `-buildmode=c-shared` |
-| FreeBSD | `amd64` | `model-auto-router_freebsd_amd64.tar.gz` | 支持 |
-| Windows | `aarch64` | `model-auto-router_windows_aarch64.zip` | 支持 |
-| Windows | `amd64` | `model-auto-router_windows_amd64.zip` | 支持 |
+| Darwin | `arm64` | `model-auto-router_<版本>_darwin_arm64.zip` | 支持 |
+| Darwin | `amd64` | `model-auto-router_<版本>_darwin_amd64.zip` | 支持 |
+| Linux | `arm64` | `model-auto-router_<版本>_linux_arm64.zip` | 支持 |
+| Linux | `amd64` | `model-auto-router_<版本>_linux_amd64.zip` | 支持 |
+| FreeBSD | `arm64` | 无 | 不支持；Go 1.26 不支持 `freebsd/arm64` 的 `-buildmode=c-shared` |
+| FreeBSD | `amd64` | `model-auto-router_<版本>_freebsd_amd64.zip` | 支持 |
+| Windows | `arm64` | `model-auto-router_<版本>_windows_arm64.zip` | 支持 |
+| Windows | `amd64` | `model-auto-router_<版本>_windows_amd64.zip` | 支持 |
+
+每个 Release 还会包含 `checksums.txt`。压缩包命名和校验文件与 CPA v7 插件商店的 GitHub Release 安装协议一致。
 
 选择插件包时只匹配 CPA 包名中的操作系统和 CPU 架构；CPA 版本号不需要与插件版本号相同，也不需要为同一平台的普通包和 `_no-plugin` 包重复构建插件。不过，动态插件只能由启用了插件能力的 CPA 程序加载，`_no-plugin` CPA 程序本身不能安装本插件。
 
@@ -36,6 +38,8 @@ cp dist/darwin-arm64/model-auto-router.dylib /path/to/CLIProxyAPI/plugins/model-
 ```
 
 把 [config.example.yaml](./config.example.yaml) 中 `model-auto-router` 的配置合并到 CPA 配置文件，替换四个模型名称并重启 CPA。随后调用 `/v1/models`，确认结果中出现 `auto`。
+
+插件管理页中的插件名称、字段说明和 `auto` 模型说明均为中文。CPA v7 当前的插件配置协议没有动态模型选择字段，只支持字符串、数字、布尔、枚举、数组和对象，因此四个模型配置使用可直接保存任意模型名称的字符串输入框；这样不会把模型列表写死，也不会因模型新增或删除导致配置失效。
 
 ## 工作原理 / Architecture
 
@@ -118,7 +122,16 @@ plugins:
 
 ## 安装 / Installation
 
-推荐从 GitHub Release 下载与 CPA 操作系统、架构匹配的压缩包，解压后把其中的动态库复制到 CPA 配置的插件目录。动态库基础名必须保持为 `model-auto-router`。
+推荐从 GitHub Release 下载与 CPA 操作系统、架构匹配的 ZIP 压缩包，解压后把其中的动态库复制到 CPA 配置的插件目录。动态库基础名必须保持为 `model-auto-router`。
+
+维护者发布新版本时只需推送版本标签，例如：
+
+```bash
+git tag v0.1.3
+git push origin v0.1.3
+```
+
+GitHub Actions 会负责跨平台编译、压缩、生成 SHA-256 校验文件和创建 GitHub Release；不需要把 Actions 产物下载到本地再上传。
 
 需要自行构建时，要求 Go 1.26 和启用 CGO。直接运行：
 

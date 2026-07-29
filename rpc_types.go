@@ -20,7 +20,6 @@ const (
 	abiVersion    uint32 = 1
 	schemaVersion uint32 = 2
 	pluginID             = "model-auto-router"
-	pluginVersion        = "0.1.2"
 
 	methodPluginRegister         = "plugin.register"
 	methodPluginReconfigure      = "plugin.reconfigure"
@@ -40,6 +39,8 @@ const (
 	methodHostStreamClose        = "host.stream.close"
 	methodHostLog                = "host.log"
 )
+
+var pluginVersion = "0.1.3"
 
 type envelope struct {
 	OK     bool            `json:"ok"`

@@ -14,6 +14,7 @@ permissions:
 
 env:
   GO_VERSION: "1.26.3"
+  PLUGIN_ID: model-auto-router
 
 jobs:
   verify:
@@ -51,37 +52,31 @@ jobs:
             goos: darwin
             goarch: arm64
             extension: .dylib
-            archive: model-auto-router_darwin_aarch64.tar.gz
           - platform: darwin-amd64
             runner: macos-15-intel
             goos: darwin
             goarch: amd64
             extension: .dylib
-            archive: model-auto-router_darwin_amd64.tar.gz
           - platform: linux-aarch64
             runner: ubuntu-24.04-arm
             goos: linux
             goarch: arm64
             extension: .so
-            archive: model-auto-router_linux_aarch64.tar.gz
           - platform: linux-amd64
             runner: ubuntu-24.04
             goos: linux
             goarch: amd64
             extension: .so
-            archive: model-auto-router_linux_amd64.tar.gz
           - platform: windows-aarch64
             runner: windows-11-arm
             goos: windows
             goarch: arm64
             extension: .dll
-            archive: model-auto-router_windows_aarch64.zip
           - platform: windows-amd64
             runner: windows-latest
             goos: windows
             goarch: amd64
             extension: .dll
-            archive: model-auto-router_windows_amd64.zip
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out source
@@ -99,6 +94,17 @@ jobs:
           test "$(go env GOOS)" = "${{ matrix.goos }}"
           test "$(go env GOARCH)" = "${{ matrix.goarch }}"
 
+      - name: Resolve release metadata
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" == v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.0.0-dev"
+          fi
+          echo "VERSION=${version}" >> "${GITHUB_ENV}"
+          echo "ARCHIVE_NAME=${PLUGIN_ID}_${version}_${{ matrix.goos }}_${{ matrix.goarch }}.zip" >> "${GITHUB_ENV}"
+
       - name: Build and package Unix plugin
         if: runner.os != 'Windows'
         shell: bash
@@ -106,9 +112,13 @@ jobs:
           dist_dir="dist/${{ matrix.goos }}-${{ matrix.goarch }}"
           mkdir -p "$dist_dir"
           CGO_ENABLED=1 go build -trimpath -buildmode=c-shared \
-            -o "$dist_dir/model-auto-router${{ matrix.extension }}" .
-          tar -C "$dist_dir" -czf "${{ matrix.archive }}" \
-            "model-auto-router${{ matrix.extension }}"
+            -ldflags "-s -w -X main.pluginVersion=${VERSION}" \
+            -o "$dist_dir/${PLUGIN_ID}${{ matrix.extension }}" .
+          rm -f "$dist_dir/${PLUGIN_ID}.h"
+          go run ./.github/scripts/package-release.go \
+            -library "$dist_dir/${PLUGIN_ID}${{ matrix.extension }}" \
+            -archive "${ARCHIVE_NAME}" \
+            -checksum "${ARCHIVE_NAME}.sha256"
 
       - name: Build and package Windows plugin
         if: runner.os == 'Windows'
@@ -138,18 +148,23 @@ jobs:
           & $env:CC --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go build -trimpath -buildmode=c-shared `
+            -ldflags "-s -w -X main.pluginVersion=$env:VERSION" `
             -o "$distDir/model-auto-router${{ matrix.extension }}" .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive `
-            -Path "$distDir/model-auto-router${{ matrix.extension }}" `
-            -DestinationPath "${{ matrix.archive }}" `
-            -Force
+          Remove-Item "$distDir/model-auto-router.h" -ErrorAction SilentlyContinue
+          go run ./.github/scripts/package-release.go `
+            -library "$distDir/model-auto-router${{ matrix.extension }}" `
+            -archive "$env:ARCHIVE_NAME" `
+            -checksum "$env:ARCHIVE_NAME.sha256"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload plugin package
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.archive }}
-          path: ${{ matrix.archive }}
+          name: ${{ env.ARCHIVE_NAME }}
+          path: |
+            ${{ env.ARCHIVE_NAME }}
+            ${{ env.ARCHIVE_NAME }}.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -161,6 +176,24 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      - name: Resolve release metadata
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" == v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.0.0-dev"
+          fi
+          echo "VERSION=${version}" >> "${GITHUB_ENV}"
+          echo "ARCHIVE_NAME=${PLUGIN_ID}_${version}_freebsd_amd64.zip" >> "${GITHUB_ENV}"
+          printf '%s' "${version}" > .release-version
 
       - name: Build inside FreeBSD VM
         uses: vmactions/freebsd-vm@77ed28d336d03fe19a3f4f7266c1d2c4714dd79d # v1
@@ -175,16 +208,27 @@ jobs:
             test "$(go env GOOS)" = "freebsd"
             test "$(go env GOARCH)" = "amd64"
             mkdir -p dist/freebsd-amd64
+            version="$(cat .release-version)"
             CGO_ENABLED=1 go build -trimpath -buildmode=c-shared \
+              -ldflags "-s -w -X main.pluginVersion=${version}" \
               -o dist/freebsd-amd64/model-auto-router.so .
-            tar -C dist/freebsd-amd64 -czf model-auto-router_freebsd_amd64.tar.gz \
-              model-auto-router.so
+            rm -f dist/freebsd-amd64/model-auto-router.h
+
+      - name: Package FreeBSD plugin
+        shell: bash
+        run: |
+          go run ./.github/scripts/package-release.go \
+            -library dist/freebsd-amd64/model-auto-router.so \
+            -archive "${ARCHIVE_NAME}" \
+            -checksum "${ARCHIVE_NAME}.sha256"
 
       - name: Upload plugin package
         uses: actions/upload-artifact@v4
         with:
-          name: model-auto-router_freebsd_amd64.tar.gz
-          path: model-auto-router_freebsd_amd64.tar.gz
+          name: ${{ env.ARCHIVE_NAME }}
+          path: |
+            ${{ env.ARCHIVE_NAME }}
+            ${{ env.ARCHIVE_NAME }}.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -202,7 +246,7 @@ jobs:
           printf '%s\n' \
             '## Plugin platform support' \
             '' \
-            '- Built when manually dispatched or when a `v*` tag is pushed: Darwin aarch64/amd64, Linux aarch64/amd64, Windows aarch64/amd64, FreeBSD amd64.' \
+            '- Built when manually dispatched or when a `v*` tag is pushed: Darwin arm64/amd64, Linux arm64/amd64, Windows arm64/amd64, FreeBSD amd64.' \
             '- Not built: FreeBSD aarch64. Go 1.26 does not support `-buildmode=c-shared` for `freebsd/arm64`.' \
             '- CPA archive suffixes such as `_no-plugin` are not plugin artifact version selectors; install this library only into a plugin-enabled CPA build.' \
             >> "$GITHUB_STEP_SUMMARY"
@@ -221,6 +265,7 @@ jobs:
         uses: actions/download-artifact@v5
         with:
           path: release-assets
+          merge-multiple: true
 
       - name: Create or update release
         env:
@@ -228,12 +273,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
-          mapfile -t assets < <(find release-assets -type f -print | sort)
+          mapfile -t assets < <(find release-assets -maxdepth 1 -type f -name '*.zip' -print | sort)
+          mapfile -t checksums < <(find release-assets -maxdepth 1 -type f -name '*.sha256' -print | sort)
           test "${#assets[@]}" -eq 7
+          test "${#checksums[@]}" -eq 7
+          sort "${checksums[@]}" > release-assets/checksums.txt
           if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
-            gh release upload "${{ github.ref_name }}" "${assets[@]}" --clobber
+            gh release upload "${{ github.ref_name }}" "${assets[@]}" release-assets/checksums.txt --clobber
           else
-            gh release create "${{ github.ref_name }}" "${assets[@]}" \
-              --generate-notes \
-              --title "${{ github.ref_name }}"
+            gh release create "${{ github.ref_name }}" "${assets[@]}" release-assets/checksums.txt \
+              --verify-tag \
+              --title "${{ github.ref_name }}" \
+              --generate-notes
           fi

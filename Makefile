@@ -18,7 +18,7 @@ CPA_PLUGIN_DIR ?= plugins
 
 build:
 	mkdir -p $(DIST_DIR)
-	CGO_ENABLED=1 $(GO) build -buildmode=c-shared -o $(PLUGIN_BIN) .
+	CGO_ENABLED=1 $(GO) build -trimpath -buildmode=c-shared -ldflags "-s -w" -o $(PLUGIN_BIN) .
 
 install: build
 	mkdir -p $(CPA_PLUGIN_DIR)

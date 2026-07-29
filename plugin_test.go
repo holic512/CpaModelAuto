@@ -13,9 +13,18 @@ func TestStaticModelAndRouteRegistration(t *testing.T) {
 	if registered.Metadata.Name == "" || registered.Metadata.Version == "" || registered.Metadata.Author == "" || registered.Metadata.GitHubRepository == "" {
 		t.Fatalf("registration metadata is incomplete: %#v", registered.Metadata)
 	}
+	if registered.Metadata.Name != "智能模型自动路由" {
+		t.Fatalf("registration metadata name = %q", registered.Metadata.Name)
+	}
+	if len(registered.Metadata.ConfigFields) == 0 || registered.Metadata.ConfigFields[0].Description == "" {
+		t.Fatalf("registration config fields are incomplete: %#v", registered.Metadata.ConfigFields)
+	}
 	models := staticModels()
 	if len(models.Models) != 1 || models.Models[0].ID != "auto" {
 		t.Fatalf("staticModels() = %#v, want auto", models)
+	}
+	if models.Models[0].DisplayName != "自动智能选模" {
+		t.Fatalf("auto display name = %q", models.Models[0].DisplayName)
 	}
 	raw, err := json.Marshal(rpcModelRouteRequest{SourceFormat: "openai", RequestedModel: "auto(high)"})
 	if err != nil {

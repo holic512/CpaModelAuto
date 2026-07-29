@@ -1,0 +1,31 @@
+plugins:
+  enabled: true
+  dir: "plugins"
+  configs:
+    model-auto-router:
+      enabled: true
+      priority: 100
+
+      classifier_model: "your-fast-json-model"
+      simple_model: "your-cheap-model"
+      standard_model: "your-balanced-model"
+      complex_model: "your-strongest-model"
+
+      simple_supports_vision: false
+      standard_supports_vision: true
+      complex_supports_vision: true
+
+      simple_max_chars: 120
+      complex_min_chars: 1000
+      classifier_max_chars: 6000
+      classifier_min_confidence: 0.65
+
+      force_simple_keywords: []
+      force_complex_keywords: []
+      classifier_error_fallback: "standard"
+
+      training_enabled: true
+      training_dir: "data/model-auto-router"
+      training_include_images: true
+      training_max_body_bytes: 16777216
+      emit_decision_headers: false

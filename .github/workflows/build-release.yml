@@ -1,0 +1,219 @@
+name: Build and release plugins
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.26.3"
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      - name: Test
+        run: go test ./...
+
+      - name: Test with race detector
+        run: go test -race ./...
+
+      - name: Vet
+        run: go vet ./...
+
+  build-native:
+    name: Build ${{ matrix.platform }}
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-aarch64
+            runner: macos-15
+            goos: darwin
+            goarch: arm64
+            extension: .dylib
+            archive: model-auto-router_darwin_aarch64.tar.gz
+          - platform: darwin-amd64
+            runner: macos-15-intel
+            goos: darwin
+            goarch: amd64
+            extension: .dylib
+            archive: model-auto-router_darwin_amd64.tar.gz
+          - platform: linux-aarch64
+            runner: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            extension: .so
+            archive: model-auto-router_linux_aarch64.tar.gz
+          - platform: linux-amd64
+            runner: ubuntu-24.04
+            goos: linux
+            goarch: amd64
+            extension: .so
+            archive: model-auto-router_linux_amd64.tar.gz
+          - platform: windows-aarch64
+            runner: windows-11-arm
+            goos: windows
+            goarch: arm64
+            extension: .dll
+            archive: model-auto-router_windows_aarch64.zip
+          - platform: windows-amd64
+            runner: windows-latest
+            goos: windows
+            goarch: amd64
+            extension: .dll
+            archive: model-auto-router_windows_amd64.zip
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      - name: Verify native target
+        shell: bash
+        run: |
+          test "$(go env GOOS)" = "${{ matrix.goos }}"
+          test "$(go env GOARCH)" = "${{ matrix.goarch }}"
+
+      - name: Build and package Unix plugin
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          dist_dir="dist/${{ matrix.goos }}-${{ matrix.goarch }}"
+          mkdir -p "$dist_dir"
+          CGO_ENABLED=1 go build -trimpath -buildmode=c-shared \
+            -o "$dist_dir/model-auto-router${{ matrix.extension }}" .
+          tar -C "$dist_dir" -czf "${{ matrix.archive }}" \
+            "model-auto-router${{ matrix.extension }}"
+
+      - name: Build and package Windows plugin
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $distDir = "dist/${{ matrix.goos }}-${{ matrix.goarch }}"
+          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+          $env:CGO_ENABLED = "1"
+          $env:CC = "clang"
+          go build -trimpath -buildmode=c-shared `
+            -o "$distDir/model-auto-router${{ matrix.extension }}" .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive `
+            -Path "$distDir/model-auto-router${{ matrix.extension }}" `
+            -DestinationPath "${{ matrix.archive }}" `
+            -Force
+
+      - name: Upload plugin package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+          if-no-files-found: error
+          retention-days: 14
+
+  build-freebsd-amd64:
+    name: Build freebsd-amd64
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Build inside FreeBSD VM
+        uses: vmactions/freebsd-vm@77ed28d336d03fe19a3f4f7266c1d2c4714dd79d # v1
+        with:
+          usesh: true
+          prepare: |
+            fetch -o /tmp/go-sdk.tar.gz "https://go.dev/dl/go${{ env.GO_VERSION }}.freebsd-amd64.tar.gz"
+            mkdir -p /tmp/go-sdk
+            tar -C /tmp/go-sdk -xzf /tmp/go-sdk.tar.gz
+          run: |
+            export PATH="/tmp/go-sdk/go/bin:$PATH"
+            test "$(go env GOOS)" = "freebsd"
+            test "$(go env GOARCH)" = "amd64"
+            mkdir -p dist/freebsd-amd64
+            CGO_ENABLED=1 go build -trimpath -buildmode=c-shared \
+              -o dist/freebsd-amd64/model-auto-router.so .
+            tar -C dist/freebsd-amd64 -czf model-auto-router_freebsd_amd64.tar.gz \
+              model-auto-router.so
+
+      - name: Upload plugin package
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-auto-router_freebsd_amd64.tar.gz
+          path: model-auto-router_freebsd_amd64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  platform-support:
+    name: Platform support summary
+    if: always()
+    needs:
+      - verify
+      - build-native
+      - build-freebsd-amd64
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Record FreeBSD ARM64 limitation
+        run: |
+          printf '%s\n' \
+            '## Plugin platform support' \
+            '' \
+            '- Built when manually dispatched or when a `v*` tag is pushed: Darwin aarch64/amd64, Linux aarch64/amd64, Windows aarch64/amd64, FreeBSD amd64.' \
+            '- Not built: FreeBSD aarch64. Go 1.26 does not support `-buildmode=c-shared` for `freebsd/arm64`.' \
+            '- CPA archive suffixes such as `_no-plugin` are not plugin artifact version selectors; install this library only into a plugin-enabled CPA build.' \
+            >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Publish GitHub release assets
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - build-native
+      - build-freebsd-amd64
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download plugin packages
+        uses: actions/download-artifact@v5
+        with:
+          path: release-assets
+
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          mapfile -t assets < <(find release-assets -type f -print | sort)
+          test "${#assets[@]}" -eq 7
+          if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
+            gh release upload "${{ github.ref_name }}" "${assets[@]}" --clobber
+          else
+            gh release create "${{ github.ref_name }}" "${assets[@]}" \
+              --generate-notes \
+              --title "${{ github.ref_name }}"
+          fi
